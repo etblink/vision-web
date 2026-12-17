@@ -1,0 +1,29 @@
+name: Relational Works - Ecency 2256
+on:
+  push:
+    branches: [relationalworks/ci-2256]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  regression:
+    if: github.repository == 'etblink/vision-web'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v3
+        with:
+          version: 11.5.0
+          run_install: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24.16.0'
+          cache: pnpm
+          cache-dependency-path: pnpm-lock.yaml
+      - name: Install pinned workspace dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Moderation regression spec
+        run: pnpm --filter @ecency/sdk test src/modules/accounts/queries/get-moderated-authors-query-options.spec.ts
