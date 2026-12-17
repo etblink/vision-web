@@ -27,3 +27,11 @@ jobs:
         run: pnpm install --frozen-lockfile
       - name: Moderation regression spec
         run: pnpm --filter @ecency/sdk test src/modules/accounts/queries/get-moderated-authors-query-options.spec.ts
+      - name: SDK typecheck
+        run: pnpm --filter @ecency/sdk typecheck
+      - name: SDK lint
+        run: pnpm --filter @ecency/sdk lint
+      - name: Build workspace packages
+        run: pnpm build:packages
+      - name: Build self-hosted application
+        run: pnpm --filter @ecency/self-hosted build
