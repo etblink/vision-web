@@ -321,6 +321,7 @@ describe('getModeratedAuthorsQueryOptions', () => {
     { label: 'missing name', malformed: [{}] },
     { label: 'non-string name', malformed: [{ name: 123 }] },
     { label: 'empty name', malformed: [{ name: '' }] },
+    { label: 'whitespace-only name', malformed: [{ name: '   ' }] },
     { label: 'mixed valid and invalid rows', malformed: [{ name: 'new' }, null] },
   ])('treats $label as a failed snapshot rather than a delisting', async ({ malformed }) => {
     const options = getModeratedAuthorsQueryOptions()
@@ -345,4 +346,42 @@ describe('getModeratedAuthorsQueryOptions', () => {
     answer({ 'ecency/muted': [], 'hiveio/blacklisted': new Error('node down') })
     expect(await runQueryFn()).toEqual([])
   })
+
+  it('matches a per-source snapshot oracle across two successive refreshes', async () => {
+    // Each source can return a valid empty, unique or overlapping snapshot,
+    // reject, or return malformed data. Cross every pair of source outcomes
+    // across two refreshes, including a cold cache and both source directions.
+    const outcomes: (string[] | 'error' | 'malformed')[] = [
+      [], ['bob'], ['lure'], ['bob', 'lure'], 'error', 'malformed',
+    ]
+    const rounds = outcomes.flatMap((muted) => outcomes.map((blacklisted) => [muted, blacklisted]))
+    const options = getModeratedAuthorsQueryOptions()
+    for (const first of rounds) {
+      for (const second of rounds) {
+        client.clear()
+        const history: string[][] = [[], []]
+        let published: string[] | undefined
+        for (const round of [first, second]) {
+          mockCallRPC.mockImplementation(async (_method: string, params: { observer: string }) => {
+            const outcome = round[params.observer === 'ecency' ? 0 : 1]
+            if (outcome === 'error') throw new Error('node down')
+            if (outcome === 'malformed') return [{ name: 'unexpected' }, null]
+            return rows(outcome)
+          })
+          // Independent reference rule: replace only a complete valid snapshot.
+          if (round.every((outcome) => !Array.isArray(outcome))) {
+            await expect(runQueryFn()).rejects.toThrow()
+          } else {
+            round.forEach((outcome, index) => {
+              if (Array.isArray(outcome)) history[index] = outcome
+            })
+            published = Array.from(new Set(history.flat()))
+            expect((await runQueryFn()).slice().sort()).toEqual(published.slice().sort())
+          }
+          expect(client.getQueryData<string[]>(options.queryKey)?.slice().sort())
+            .toEqual(published?.slice().sort())
+        }
+      }
+    }
+  }, 30_000)
 })
