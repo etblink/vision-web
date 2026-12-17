@@ -246,4 +246,53 @@ describe('getModeratedAuthorsQueryOptions', () => {
       }
     },
   )
+
+  it.each(['invalidation', 'unmount'] as const)(
+    'ignores late responses after %s and preserves the replacement source history',
+    async (restart) => {
+      const options = getModeratedAuthorsQueryOptions()
+      answer({ 'ecency/muted': ['bob'], 'hiveio/blacklisted': ['lure'] })
+      await runQueryFn()
+      // Make the public result stale while keeping the attributed history.
+      client.setQueryData(options.queryKey, ['bob', 'lure'], { updatedAt: 1 })
+      let release!: () => void
+      const gate = new Promise<void>((resolve) => { release = resolve })
+      let requests = 0
+      mockCallRPC.mockImplementation(async (_method: string, params: { observer: string }) => {
+        if (++requests <= 2) {
+          await gate
+          return rows(['outdated'])
+        }
+        return rows(params.observer === 'hiveio' ? ['fresh'] : [])
+      })
+      const observer = new QueryObserver(client, options)
+      const unsubscribe = observer.subscribe(() => {})
+      try {
+        await vi.waitFor(() => expect(requests).toBe(2))
+        let replacement: Promise<unknown>
+        if (restart === 'unmount') {
+          unsubscribe()
+          replacement = runQueryFn()
+        } else {
+          replacement = client.invalidateQueries({ queryKey: options.queryKey })
+        }
+        await vi.waitFor(() => expect(requests).toBe(4))
+        await replacement
+        expect(client.getQueryData(options.queryKey)).toEqual(['fresh'])
+        // The cancelled transport is not abortable; finish it after the new
+        // request has committed and allow its promise continuations to settle.
+        release()
+        await gate
+        await new Promise<void>((resolve) => setTimeout(resolve, 0))
+        expect(client.getQueryData(options.queryKey)).toEqual(['fresh'])
+        // A subsequent outage must retain the replacement source history,
+        // not the older RPC result which completed late.
+        answer({ 'ecency/muted': [], 'hiveio/blacklisted': new Error('node down') })
+        expect(await runQueryFn()).toEqual(['fresh'])
+      } finally {
+        release()
+        unsubscribe()
+      }
+    },
+  )
 })
