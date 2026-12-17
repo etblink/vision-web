@@ -9,7 +9,7 @@ jobs:
   regression:
     if: github.repository == 'etblink/vision-web'
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@v4
         with:
@@ -27,10 +27,8 @@ jobs:
         run: pnpm install --frozen-lockfile
       - name: Moderation regression spec
         run: pnpm --filter @ecency/sdk test src/modules/accounts/queries/get-moderated-authors-query-options.spec.ts
-      - name: SDK typecheck
-        run: pnpm --filter @ecency/sdk typecheck
-      - name: SDK lint
-        run: pnpm --filter @ecency/sdk lint
+      - name: Validate DMCA patterns
+        run: pnpm validate:dmca
       - name: Build workspace packages
         run: pnpm build:packages
       - name: Build self-hosted application
@@ -40,7 +38,15 @@ jobs:
           pnpm --filter @ecency/self-hosted build
         env:
           CI: true
-      - name: Full SDK tests after package rebuild
-        run: pnpm --filter @ecency/sdk test
-      - name: Self-hosted application tests
-        run: pnpm --filter @ecency/self-hosted test
+      - name: Full workspace tests after package rebuild
+        run: pnpm -r test
+      - name: Workspace typecheck
+        run: pnpm -r --if-present typecheck
+      - name: Workspace lint
+        run: pnpm -r lint
+      - name: Root-resolved SDK lint
+        run: cd packages/sdk && "$GITHUB_WORKSPACE/node_modules/.bin/eslint" .
+      - name: Web application build
+        run: pnpm build
+        env:
+          CI: true
