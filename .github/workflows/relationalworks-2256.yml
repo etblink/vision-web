@@ -40,3 +40,7 @@ jobs:
           pnpm --filter @ecency/self-hosted build
         env:
           CI: true
+      - name: Full SDK tests after package rebuild
+        run: pnpm --filter @ecency/sdk test
+      - name: Self-hosted application tests
+        run: pnpm --filter @ecency/self-hosted test
