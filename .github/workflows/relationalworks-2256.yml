@@ -34,4 +34,9 @@ jobs:
       - name: Build workspace packages
         run: pnpm build:packages
       - name: Build self-hosted application
-        run: pnpm --filter @ecency/self-hosted build
+        run: |
+          # Match upstream self-hosted.yml: config.json is gitignored.
+          [ -f apps/self-hosted/config.json ] || cp apps/self-hosted/config.template.json apps/self-hosted/config.json
+          pnpm --filter @ecency/self-hosted build
+        env:
+          CI: true
