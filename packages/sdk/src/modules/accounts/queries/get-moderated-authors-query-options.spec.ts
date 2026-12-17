@@ -212,4 +212,38 @@ describe('getModeratedAuthorsQueryOptions', () => {
       unsubscribe()
     }
   })
+
+  it.each(['public', 'accounts'] as const)(
+    'restarts the first source refresh after %s invalidation with a legacy public cache',
+    async (scope) => {
+      const options = getModeratedAuthorsQueryOptions()
+      // The public query has data, but no attributed source history exists yet.
+      client.setQueryData(options.queryKey, ['legacy'], { updatedAt: 1 })
+      let release!: () => void
+      const gate = new Promise<void>((resolve) => { release = resolve })
+      let requests = 0
+      mockCallRPC.mockImplementation(async () => {
+        if (++requests <= 2) {
+          await gate
+          return rows(['outdated'])
+        }
+        return rows(['fresh'])
+      })
+      const observer = new QueryObserver(client, options)
+      const unsubscribe = observer.subscribe(() => {})
+      try {
+        await vi.waitFor(() => expect(requests).toBe(2))
+        const invalidation = client.invalidateQueries({
+          queryKey: scope === 'public' ? options.queryKey : ['accounts'],
+        })
+        release()
+        await invalidation
+        expect(observer.getCurrentResult().data).toEqual(['fresh'])
+        expect(requests).toBe(4)
+      } finally {
+        release()
+        unsubscribe()
+      }
+    },
+  )
 })
