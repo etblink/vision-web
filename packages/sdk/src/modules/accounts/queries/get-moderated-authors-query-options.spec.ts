@@ -315,4 +315,34 @@ describe('getModeratedAuthorsQueryOptions', () => {
       }
     }
   })
+
+  it.each([
+    { label: 'null row', malformed: [null] },
+    { label: 'missing name', malformed: [{}] },
+    { label: 'non-string name', malformed: [{ name: 123 }] },
+    { label: 'empty name', malformed: [{ name: '' }] },
+    { label: 'mixed valid and invalid rows', malformed: [{ name: 'new' }, null] },
+  ])('treats $label as a failed snapshot rather than a delisting', async ({ malformed }) => {
+    const options = getModeratedAuthorsQueryOptions()
+    answer({ 'ecency/muted': ['bob'], 'hiveio/blacklisted': ['lure'] })
+    await runQueryFn()
+    mockCallRPC.mockImplementation(async (_method: string, params: { observer: string }) => {
+      if (params.observer === 'hiveio') throw new Error('node down')
+      return malformed
+    })
+    // Neither source returned a valid snapshot. The last successful result
+    // must survive, just as it does when both RPC requests reject.
+    await expect(runQueryFn()).rejects.toThrow()
+    expect(client.getQueryData(options.queryKey)).toEqual(['bob', 'lure'])
+
+    mockCallRPC.mockImplementation(async (_method: string, params: { observer: string }) =>
+      params.observer === 'ecency' ? malformed : rows([])
+    )
+    // A valid empty response can delist lure, but the invalid response cannot
+    // establish that bob was delisted.
+    expect(await runQueryFn()).toEqual(['bob'])
+
+    answer({ 'ecency/muted': [], 'hiveio/blacklisted': new Error('node down') })
+    expect(await runQueryFn()).toEqual([])
+  })
 })
